@@ -544,13 +544,9 @@ const noticeEl = document.getElementById('notice');
 let noticeShown = false;
 
 function refreshNotice() {
-  if (failedSet.size === 0) return;
-  const n = failedSet.size;
-  noticeEl.textContent = `⚠ ${n} تصویر بارگذاری نشد — فایل‌ها را بررسی کنید و صفحه را از طریق یک سرور محلی باز کنید (نه file://)`;
-  noticeEl.style.display = 'block';
+  noticeEl.style.display = 'none';
   noticeShown = true;
 }
-
 function loadArtTexture(item) {
   item.state = 'loading';
   loadingCount++;
