@@ -1,6 +1,7 @@
 // منطق اصلی نمایشگاه مجازی
 import * as THREE from 'three';
 import { WORKS } from './works.js';
+import { VOTE_API_URL } from './vote-config.js';
 
 /* =========================================================
    ۰) تشخیص دستگاه لمسی
@@ -133,26 +134,81 @@ for (const z of [-IZ, IZ]) for (const [a, b] of [[-22, -2], [2, 22]]) {
 /* =========================================================
    ۸) سیستم رای
    ========================================================= */
-const VOTES_KEY = 'gallery_votes_v1';
-const MY_VOTES_KEY = 'gallery_my_votes_v1';
-function loadVotes() { try { return JSON.parse(localStorage.getItem(VOTES_KEY)) || {}; } catch { return {}; } }
-function loadMyVotes() { try { return new Set(JSON.parse(localStorage.getItem(MY_VOTES_KEY)) || []); } catch { return new Set(); } }
-function saveVotes(v) { try { localStorage.setItem(VOTES_KEY, JSON.stringify(v)); } catch {} }
-function saveMyVotes(s) { try { localStorage.setItem(MY_VOTES_KEY, JSON.stringify([...s])); } catch {} }
+const BROWSER_ID_KEY = 'gallery_browser_id_v1';
+function getBrowserId() {
+  try {
+    let id = localStorage.getItem(BROWSER_ID_KEY);
+    if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return id;
+    id = crypto.randomUUID();
+    localStorage.setItem(BROWSER_ID_KEY, id);
+    return id;
+  } catch {
+    return null;
+  }
+}
 
-const votes = loadVotes();
-const myVotes = loadMyVotes();
+const browserId = getBrowserId();
+const votes = Object.create(null);
+const myVotes = new Set();
 const heartMeshes = {};
+let votesReady = false;
 
-function voteFor(workId) {
-  if (myVotes.has(workId)) return false;
-  myVotes.add(workId);
-  votes[workId] = (votes[workId] || 0) + 1;
-  saveMyVotes(myVotes); saveVotes(votes);
-  const h = heartMeshes[workId];
-  if (h) h.material.map = HEART_FILLED;
-  if (navigator.vibrate) { try { navigator.vibrate(28); } catch {} }
-  return true;
+async function loadServerVotes() {
+  if (!VOTE_API_URL || !browserId) return;
+  const base = VOTE_API_URL.replace(/\/$/, '');
+  try {
+    const [resultsResponse, mineResponse] = await Promise.all([
+      fetch(base + '/api/results'),
+      fetch(base + '/api/my-votes?browserId=' + encodeURIComponent(browserId))
+    ]);
+    if (!resultsResponse.ok || !mineResponse.ok) throw new Error('vote_api_unavailable');
+    const results = await resultsResponse.json();
+    const mine = await mineResponse.json();
+    for (const key of Object.keys(votes)) delete votes[key];
+    Object.assign(votes, results.votes || {});
+    myVotes.clear();
+    for (const id of mine.workIds || []) myVotes.add(Number(id));
+    votesReady = true;
+    for (const [id, heart] of Object.entries(heartMeshes)) {
+      heart.material.map = myVotes.has(Number(id)) ? HEART_FILLED : HEART_EMPTY;
+      heart.material.needsUpdate = true;
+    }
+    updateHud();
+  } catch (error) {
+    console.warn('Voting service is not available.');
+  }
+}
+
+async function voteFor(workId) {
+  if (!VOTE_API_URL || !browserId || !votesReady) return 'unavailable';
+  if (myVotes.has(workId)) return 'duplicate';
+
+  try {
+    const response = await fetch(VOTE_API_URL.replace(/\/$/, '') + '/api/vote', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workId, browserId })
+    });
+    if (!response.ok) throw new Error('vote_request_failed');
+    const data = await response.json();
+    if (!data.ok) throw new Error('vote_rejected');
+
+    votes[workId] = Number(data.votes || 0);
+    if (data.accepted) {
+      myVotes.add(workId);
+      const h = heartMeshes[workId];
+      if (h) { h.material.map = HEART_FILLED; h.material.needsUpdate = true; }
+      if (navigator.vibrate) { try { navigator.vibrate(28); } catch {} }
+      return 'accepted';
+    }
+
+    myVotes.add(workId);
+    const h = heartMeshes[workId];
+    if (h) { h.material.map = HEART_FILLED; h.material.needsUpdate = true; }
+    return 'duplicate';
+  } catch (error) {
+    return 'unavailable';
+  }
 }
 
 /* =========================================================
@@ -492,11 +548,15 @@ function updateHud() {
   hud.classList.add('show');
 }
 
-function handleVote() {
+async function handleVote() {
   if (!currentHover || !active) return;
   const w = currentHover;
-  if (voteFor(w.id)) { showToast('✓ رای ثبت شد'); updateHud(); }
-  else showToast('قبلاً رای داده‌اید');
+  if (!votesReady) { showToast('سامانه رای‌گیری هنوز آماده نیست'); return; }
+  const result = await voteFor(w.id);
+  if (result === 'accepted') showToast('✓ رای ثبت شد');
+  else if (result === 'duplicate') showToast('قبلاً رای داده‌اید');
+  else showToast('ارتباط با سامانه رای‌گیری برقرار نشد');
+  updateHud();
 }
 
 /* ---- کیبورد ---- */
@@ -593,15 +653,18 @@ canvasEl.addEventListener('pointerup', endLook);
 canvasEl.addEventListener('pointercancel', (e) => { if (e.pointerId === lookId) lookId = null; });
 
 const tapRay = new THREE.Raycaster();
-function tapVote(nx, ny) {
+async function tapVote(nx, ny) {
   tapRay.far = 14;
   tapRay.setFromCamera({ x: nx, y: ny }, camera);
   const hit = tapRay.intersectObjects(hoverables, false)[0];
   if (!hit) return;
   const w = hit.object.userData.work;
   currentHover = w;
-  if (voteFor(w.id)) showToast('✓ رای ثبت شد');
-  else showToast('قبلاً رای داده‌اید');
+  if (!votesReady) { showToast('سامانه رای‌گیری هنوز آماده نیست'); return; }
+  const result = await voteFor(w.id);
+  if (result === 'accepted') showToast('✓ رای ثبت شد');
+  else if (result === 'duplicate') showToast('قبلاً رای داده‌اید');
+  else showToast('ارتباط با سامانه رای‌گیری برقرار نشد');
   updateHud();
 }
 
@@ -697,4 +760,5 @@ addEventListener('resize', () => {
 
 /* شروع بارگذاری تصاویر نزدیک */
 forceLazy = true;
+loadServerVotes();
 animate();
