@@ -48,6 +48,17 @@ export default {
       return response({ ok: true, votes: counts }, 200, cors);
     }
 
+    if (url.pathname === "/api/my-votes" && request.method === "GET") {
+      const browserId = String(url.searchParams.get("browserId") || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(browserId)) {
+        return response({ ok: false, error: "invalid_browser_id" }, 400, cors);
+      }
+      const { results } = await env.DB.prepare(
+        "SELECT work_id FROM votes WHERE browser_id = ?"
+      ).bind(browserId).all();
+      return response({ ok: true, workIds: (results || []).map(row => Number(row.work_id)) }, 200, cors);
+    }
+
     if (url.pathname === "/api/vote" && request.method === "POST") {
       const length = Number(request.headers.get("Content-Length") || 0);
       if (length > 1024) return response({ ok: false, error: "payload_too_large" }, 413, cors);
