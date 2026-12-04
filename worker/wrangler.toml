@@ -1,11 +1,11 @@
-name = "vgallery-voting-api"
+name = "vgallery-votes-api"
 main = "src/index.js"
 compatibility_date = "2026-12-04"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "vgallery-votes"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "65f27e2f-22f4-4038-bff7-baf18911aa8d"
 
 [vars]
 # Set this to the exact public website origin, without a trailing slash.
