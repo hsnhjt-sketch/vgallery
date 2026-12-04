@@ -9,4 +9,4 @@ database_id = "65f27e2f-22f4-4038-bff7-baf18911aa8d"
 
 [vars]
 # Set this to the exact public website origin, without a trailing slash.
-ALLOWED_ORIGIN = "https://REPLACE-WITH-YOUR-SITE-DOMAIN"
+ALLOWED_ORIGIN = "https://hsnhjt-sketch.github.io"
