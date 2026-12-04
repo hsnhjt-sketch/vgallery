@@ -79,7 +79,7 @@ export default {
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       const ipHash = await hashIp(ip, env.IP_HASH_SECRET);
       const recentFromIp = await env.DB.prepare(
-        "SELECT COUNT(*) AS total FROM votes WHERE ip_hash = ? AND created_at >= datetime('now', '-10 minutes')"
+        "SELECT COUNT(*) AS total FROM votes WHERE ip_hash = ? AND julianday(created_at) >= julianday('now', '-10 minutes')"
       ).bind(ipHash).first();
       if (Number(recentFromIp?.total || 0) >= 30) {
         return response({ ok: false, error: "rate_limited" }, 429, cors);
